@@ -330,6 +330,24 @@ class HazkeyServerState {
 
         options.requireJapanesePrediction = usePrediction ? .manualMix : .disabled
 
+        // Skip Zenzai inference when the same character repeats 5+ times
+        // (e.g. key repeat), which otherwise makes input stutter.
+        let preeditForRepeatCheck = composingText.value.toHiragana()
+        var repeatCount = 1
+        var previousChar: Character? = nil
+        for char in preeditForRepeatCheck {
+            if char == previousChar {
+                repeatCount += 1
+                if repeatCount >= 5 {
+                    options.zenzaiMode = .off
+                    break
+                }
+            } else {
+                repeatCount = 1
+                previousChar = char
+            }
+        }
+
         var copiedComposingText = composingText.value
 
         if !is_suggest {
