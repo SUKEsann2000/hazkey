@@ -3,6 +3,22 @@ import KanaKanjiConverterModule
 import SwiftUtils
 
 class HazkeyServerState {
+
+    // reading -> [word], loaded once from ~/.config/hazkey/user-dict.tsv
+    static let userDictionary: [String: [String]] = {
+        let path = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config/hazkey/user-dict.tsv")
+        guard let content = try? String(contentsOf: path, encoding: .utf8) else {
+            return [:]
+        }
+        var dict: [String: [String]] = [:]
+        for line in content.split(separator: "\n") {
+            let parts = line.split(separator: "\t", maxSplits: 1)
+            guard parts.count == 2 else { continue }
+            dict[String(parts[0]), default: []].append(String(parts[1]))
+        }
+        return dict
+    }()
     let serverConfig: HazkeyServerConfig
     let converter: KanaKanjiConverter
     var currentCandidateList: [Candidate]?
@@ -406,6 +422,28 @@ class HazkeyServerState {
                 serverCandidates: &serverCandidates,
                 clientCandidates: &clientCandidates
             )
+        }
+
+        // User dictionary: exact-match only, appended after main results
+        // so it never overrides live conversion.
+        if hiraganaPreedit.count >= 3,
+            let words = HazkeyServerState.userDictionary[hiraganaPreedit]
+        {
+            for word in words.prefix(5) {
+                if clientCandidates.contains(where: { $0.text == word }) { continue }
+                let candidate = Candidate(
+                    text: word,
+                    value: -20,
+                    composingCount: .surfaceCount(hiraganaPreedit.count),
+                    lastMid: 0,
+                    data: []
+                )
+                serverCandidates.append(candidate)
+                var clientCandidate = Hazkey_Commands_CandidatesResult.Candidate()
+                clientCandidate.text = word
+                clientCandidate.subHiragana = ""
+                clientCandidates.append(clientCandidate)
+            }
         }
 
         self.currentCandidateList = serverCandidates
