@@ -106,9 +106,15 @@ class HazkeyServerState {
                 $0.errorMessage = "failed to get first unicode character"
             }
         }
+        // Enter direct (sub) input mode on a capital letter at the start of
+        // a composition. Do not require the Shift press event: some clients
+        // (e.g. XWayland apps) never deliver modifier-only key events to
+        // fcitx5, so isShiftPressedAlone stays false and the first capital
+        // fell through to kana input for the rest of the word.
+        let isComposingEmpty = composingText.value.toHiragana().isEmpty
         isSubInputMode =
             isSubInputMode
-            || (isShiftPressedAlone
+            || (isComposingEmpty
                 && serverConfig.getSubModeEntryPointChars().contains(inputChar))
         isShiftPressedAlone = false
         if isSubInputMode {
