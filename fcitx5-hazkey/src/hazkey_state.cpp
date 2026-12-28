@@ -284,10 +284,18 @@ void HazkeyState::candidateKeyEvent(
                     candidateCompleteHandler(candidateList);
                 }
             } else if (isInputableEvent(event)) {
-                preedit_.commitPreedit();
-                reset();
-                engine_->server().inputChar(Key::keySymToUTF8(keysym));
-                showPreeditCandidateList();
+                if (engine_->server().currentInputModeIsDirect()) {
+                    // Direct (sub) input mode, e.g. entered by Shift+capital:
+                    // keep composing the same word instead of committing the
+                    // first letter and dropping back to kana input.
+                    engine_->server().inputChar(Key::keySymToUTF8(keysym));
+                    showPreeditCandidateList();
+                } else {
+                    preedit_.commitPreedit();
+                    reset();
+                    engine_->server().inputChar(Key::keySymToUTF8(keysym));
+                    showPreeditCandidateList();
+                }
             } else {
                 return event.filter();
             }
