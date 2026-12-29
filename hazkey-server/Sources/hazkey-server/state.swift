@@ -26,6 +26,9 @@ class HazkeyServerState {
 
     var isShiftPressedAlone = false
     var isSubInputMode = false
+    // Debounce: last time the preedit length changed during live conversion
+    var lastPreeditChangeTime: Date? = nil
+    var lastPreeditLength = 0
     var learningDataNeedsCommit = false
 
     var keymap: Keymap
@@ -367,6 +370,28 @@ class HazkeyServerState {
             } else {
                 repeatCount = 1
                 previousChar = char
+            }
+        }
+
+        // Debounce Zenzai during fast typing of a long composition:
+        // inference cost grows with preedit length and requests queue up
+        // faster than they drain, so live conversion falls behind and
+        // eventually breaks. While keys arrive <150ms apart and the
+        // preedit is long, fall back to dictionary conversion; the next
+        // keystroke after a pause runs full inference and catches up.
+        // Explicit conversion (Space, is_suggest == false) always infers.
+        if is_suggest {
+            let now = Date()
+            let preeditLength = preeditForRepeatCheck.count
+            if preeditLength != lastPreeditLength {
+                if let last = lastPreeditChangeTime,
+                    now.timeIntervalSince(last) < 0.15,
+                    preeditLength >= 16
+                {
+                    options.zenzaiMode = .off
+                }
+                lastPreeditChangeTime = now
+                lastPreeditLength = preeditLength
             }
         }
 
