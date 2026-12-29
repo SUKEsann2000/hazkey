@@ -29,6 +29,9 @@ class HazkeyServerState {
     // Debounce: last time the preedit length changed during live conversion
     var lastPreeditChangeTime: Date? = nil
     var lastPreeditLength = 0
+    // Segmented inference cache: hiragana segment -> converted text.
+    // Only the last segment changes per keystroke, so prefix segments hit.
+    var segmentCache: [String: String] = [:]
     var learningDataNeedsCommit = false
 
     var keymap: Keymap
@@ -496,6 +499,63 @@ class HazkeyServerState {
         {
             candidatesResult.liveText = ""
             candidatesResult.liveTextIndex = -1
+        }
+
+        // Segmented inference for long compositions: split the hiragana
+        // into ~16-char segments at clause boundaries and convert each
+        // with Zenzai, passing the already-converted prefix as left
+        // context so cross-segment context is not lost. Prefix segments
+        // are cached; only the last segment re-infers per keystroke.
+        if is_suggest && hiraganaPreedit.count >= 20
+            && !candidatesResult.liveText.isEmpty
+        {
+            let chars = Array(hiraganaPreedit)
+            var segments: [String] = []
+            var start = 0
+            while chars.count - start > 16 {
+                var cut = start + 16
+                // backtrack to a clause boundary if one is near
+                var i = cut
+                while i > start + 8 {
+                    if "、。！？はがをにへとでも".contains(chars[i - 1]) {
+                        cut = i
+                        break
+                    }
+                    i -= 1
+                }
+                segments.append(String(chars[start..<cut]))
+                start = cut
+            }
+            segments.append(String(chars[start...]))
+
+            var convertedPrefix = ""
+            var allOk = true
+            for segment in segments {
+                if let cached = segmentCache[segment] {
+                    convertedPrefix += cached
+                    continue
+                }
+                var segText = ComposingText()
+                segText.insertAtCursorPosition(segment, inputStyle: .direct)
+                var segOptions = baseConvertRequestOptions
+                segOptions.N_best = 1
+                segOptions.requireJapanesePrediction = .disabled
+                segOptions.zenzaiMode = serverConfig.genZenzaiMode(
+                    leftContext: convertedPrefix)
+                let segResult = converter.requestCandidates(segText, options: segOptions)
+                guard let best = segResult.mainResults.first,
+                    best.rubyCount == segment.count
+                else {
+                    allOk = false
+                    break
+                }
+                if segmentCache.count > 512 { segmentCache.removeAll() }
+                segmentCache[segment] = best.text
+                convertedPrefix += best.text
+            }
+            if allOk && !convertedPrefix.isEmpty {
+                candidatesResult.liveText = convertedPrefix
+            }
         }
 
         candidatesResult.pageSize = {
