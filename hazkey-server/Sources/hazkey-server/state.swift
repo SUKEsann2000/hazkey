@@ -384,7 +384,11 @@ class HazkeyServerState {
             let now = Date()
             let preeditLength = preeditForRepeatCheck.count
             if preeditLength != lastPreeditLength {
-                if let last = lastPreeditChangeTime,
+                if preeditLength >= 20 {
+                    // Long composition: inference cost dominates regardless
+                    // of typing speed; dictionary conversion until commit.
+                    options.zenzaiMode = .off
+                } else if let last = lastPreeditChangeTime,
                     now.timeIntervalSince(last) < 0.35,
                     preeditLength >= 12
                 {
